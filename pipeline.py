@@ -2,7 +2,7 @@ import time
 from collections.abc import Iterator
 
 from Agents import build_reader_agent, build_search_agent, critic_chain, writer_chain
-
+from openai import RateLimitError
 
 def _extract_text(content) -> str:
     if isinstance(content, str):
@@ -115,12 +115,12 @@ def run_research_pipeline(topic: str) -> Iterator[dict]:
             "type": "complete",
             "duration": round(time.perf_counter() - pipeline_start, 2),
         }
-    except Exception as exc:
-        print(f"Pipeline failed during {current_stage} stage: {type(exc).__name__}")
-        yield {
-            "type": "error",
-            "message": f"Research execution failed during the {current_stage} stage.",
-        }
+    
+    except RateLimitError as e:
+      print("Rate limit error:", str(e))
+      print("Response body:", e.body)
+      print("Retry after:", e.response.headers.get("retry-after"))
+      raise
 
 
 if __name__ == "__main__":
