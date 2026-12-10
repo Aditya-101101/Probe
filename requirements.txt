@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+langchain
+langchain-core
+langchain-openai
+langgraph
+tavily-python
+beautifulsoup4
+requests
+python-dotenv
+pydantic
+rich
