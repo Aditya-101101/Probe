@@ -42,7 +42,7 @@ export async function streamResearch(topic, { signal, onEvent }) {
         "Content-Type": "application/json",
     },
     body: JSON.stringify({ topic }),
-    signal: controller.signal,
+    signal: signal,
    });
 
   if (!response.ok) {
