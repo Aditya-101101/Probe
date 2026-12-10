@@ -10,24 +10,24 @@ from Tools import scrape_url, web_search
 
 load_dotenv()
 
-# llm = ChatOpenAI(
-#     model=os.getenv("LLM_MODEL") or os.getenv("FAST_MODEL"),
-#     api_key=os.getenv("OPENROUTER_API_KEY"),
-#     base_url="https://openrouter.ai/api/v1",
-#     temperature=0,
-#     max_tokens=1024,
-#     timeout=45,
-#     max_retries=1,
-# )
-
-llm = ChatGoogleGenerativeAI(
-    model="gemini-3.5-flash",
-    google_api_key=os.getenv("GOOGLE_API_KEY"),
+llm = ChatOpenAI(
+    model=os.getenv("LLM_MODEL") or os.getenv("FAST_MODEL"),
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    base_url="https://openrouter.ai/api/v1",
     temperature=0,
     max_tokens=1024,
     timeout=45,
     max_retries=1,
 )
+
+# llm = ChatGoogleGenerativeAI(
+#     model="gemini-3.5-flash",
+#     google_api_key=os.getenv("GOOGLE_API_KEY"),
+#     temperature=0,
+#     max_tokens=1024,
+#     timeout=45,
+#     max_retries=1,
+# )
 
 
 def build_search_agent():
