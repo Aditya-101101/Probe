@@ -11,13 +11,13 @@ from Tools import scrape_url, web_search
 load_dotenv()
 
 llm = ChatOpenAI(
-    model=os.getenv("LLM_MODEL") or os.getenv("FAST_MODEL"),
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1",
+    model="openai/gpt-oss-120b",
+    api_key=os.getenv("GROQ_API_KEY"),
+    base_url="https://api.groq.com/openai/v1",
     temperature=0,
-    max_tokens=1024,
-    timeout=45,
+    max_tokens=2048,
     max_retries=1,
+    timeout=45
 )
 
 # llm = ChatGoogleGenerativeAI(
