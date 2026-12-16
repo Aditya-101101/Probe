@@ -11,7 +11,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
 import httpx
-from openai import AuthenticationError, RateLimitError
+from openai import AuthenticationError, NotFoundError, RateLimitError
 
 import pipeline
 import server
@@ -564,6 +564,36 @@ def test_provider_errors_never_leak_keys_prompts_topics_or_scraped_content(monke
     assert "SECRET_PROMPT_ABC" not in all_logs
     assert secret_topic not in all_logs
     assert "SECRET_SCRAPED_HTML" not in all_logs
+
+
+def test_model_not_found_maps_to_safe_configuration_error(monkeypatch, caplog):
+    _set_keys(monkeypatch)
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp = httpx.Response(404, request=req)
+    not_found = NotFoundError(
+        "Model bad-model does not exist RAW_DETAIL",
+        response=resp,
+        body={"error": {"message": "RAW_BODY_DETAIL"}},
+    )
+
+    monkeypatch.setattr(
+        pipeline,
+        "build_search_agent",
+        lambda cfg: FakeAgent(lambda p, c: (_ for _ in ()).throw(not_found)),
+    )
+
+    caplog.set_level(logging.INFO)
+    client = TestClient(server.app)
+    r = client.post("/api/research", json={"topic": "Test topic"})
+    assert r.status_code == 200
+    events = _parse_sse(r.text)
+    assert events[-1]["type"] == "error"
+    assert "model configuration" in events[-1]["message"].lower()
+    assert "RAW_DETAIL" not in events[-1]["message"]
+    assert "RAW_BODY_DETAIL" not in events[-1]["message"]
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "RAW_DETAIL" not in all_logs
+    assert "RAW_BODY_DETAIL" not in all_logs
 
 
 def test_agent_recursion_limit_fits_two_tool_calls_and_blocks_infinite_loop():

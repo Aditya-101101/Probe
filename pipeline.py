@@ -12,6 +12,7 @@ from openai import (
     APIStatusError,
     APITimeoutError,
     AuthenticationError,
+    NotFoundError,
     PermissionDeniedError,
     RateLimitError,
 )
@@ -191,6 +192,13 @@ def _map_exception_to_message(exc: Exception, stage: str) -> str:
             type(exc).__name__,
         )
         return "Research request timed out or could not reach an external service."
+    if isinstance(exc, NotFoundError):
+        logger.error(
+            "pipeline_model_not_found stage=%s error_type=%s",
+            stage,
+            type(exc).__name__,
+        )
+        return "Research service model configuration is invalid or unavailable."
     if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
         logger.error(
             "pipeline_auth_error stage=%s error_type=%s",
@@ -207,6 +215,8 @@ def _map_exception_to_message(exc: Exception, stage: str) -> str:
             return "Rate limit reached. Please wait a moment and try again."
         if status in (401, 403):
             return "Research service is not configured properly."
+        if status == 404:
+            return "Research service model configuration is invalid or unavailable."
         return "Research execution failed."
 
     logger.exception("pipeline_unexpected_error stage=%s", stage)
