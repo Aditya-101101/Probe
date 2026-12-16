@@ -4,7 +4,7 @@ const API_URL = (
 
 
 export async function checkHealth(signal) {
-  const response = await fetch(`${API_URL}/api/health`);
+  const response = await fetch(`${API_URL}/api/health`, { signal });
   if (!response.ok) {
     throw new Error(`Backend health check failed (${response.status})`);
   }
