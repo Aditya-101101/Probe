@@ -72,6 +72,9 @@ export async function streamResearch(topic, { signal, onEvent }) {
   const processBuffer = () => {
     let separatorIndex = buffer.indexOf("\n\n");
     while (separatorIndex !== -1) {
+      if (signal?.aborted) {
+        return;
+      }
       const frame = buffer.slice(0, separatorIndex);
       buffer = buffer.slice(separatorIndex + 2);
 

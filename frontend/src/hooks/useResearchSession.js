@@ -56,6 +56,9 @@ export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
       });
 
       const handleEvent = (event) => {
+        if (abortControllerRef.current !== controller) {
+          return;
+        }
         const result = applyResearchEvent(snapshot, event);
         if (!result) return;
         setLiveSession((prev) => ({
@@ -72,8 +75,13 @@ export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
           signal: controller.signal,
           onEvent: handleEvent,
         });
-        onBackendStatus?.("connected");
+        if (abortControllerRef.current === controller) {
+          onBackendStatus?.("connected");
+        }
       } catch (err) {
+        if (abortControllerRef.current !== controller) {
+          return;
+        }
         if (err.name === "AbortError") {
           const stages = resetRunningStagesToPending(snapshot);
           snapshot.activityLog = [
@@ -110,11 +118,11 @@ export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setLiveSession((prev) => ({
+            ...prev,
+            isRunning: false,
+          }));
         }
-        setLiveSession((prev) => ({
-          ...prev,
-          isRunning: false,
-        }));
       }
     },
     [liveSession.isRunning, onBackendStatus, onComplete, onStart]
