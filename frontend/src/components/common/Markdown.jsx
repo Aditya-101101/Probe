@@ -7,7 +7,12 @@ const EXTERNAL_LINK_COMPONENTS = {
   ),
 };
 
-export default function Markdown({ children, components, externalLinks = true }) {
+export default function Markdown({
+  children,
+  components,
+  rehypePlugins,
+  externalLinks = true,
+}) {
   const resolvedComponents = components
     ? externalLinks
       ? { ...EXTERNAL_LINK_COMPONENTS, ...components }
@@ -17,7 +22,11 @@ export default function Markdown({ children, components, externalLinks = true })
       : undefined;
 
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={resolvedComponents}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      rehypePlugins={rehypePlugins}
+      components={resolvedComponents}
+    >
       {children}
     </ReactMarkdown>
   );

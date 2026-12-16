@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
-import { extractHeadings, slugifyHeading } from "../../utils/markdown.js";
+import { extractHeadings, rehypeHeadingIds } from "../../utils/markdown.js";
 import Markdown from "../common/Markdown.jsx";
 import { CopyIcon, DownloadIcon, ListIcon, ShareIcon } from "../Icons.jsx";
 
-function getNodeText(node) {
-  if (typeof node === "string" || typeof node === "number") {
-    return String(node);
-  }
-  if (Array.isArray(node)) {
-    return node.map(getNodeText).join("");
-  }
-  if (node && typeof node === "object" && node.props?.children !== undefined) {
-    return getNodeText(node.props.children);
-  }
-  return "";
-}
+const REHYPE_PLUGINS = [rehypeHeadingIds];
+
+const REPORT_COMPONENTS = {
+  table: ({ node, ...props }) => (
+    <div className="table-wrap">
+      <table {...props} />
+    </div>
+  ),
+};
 
 export default function ReportView({
   report,
@@ -68,21 +65,6 @@ export default function ReportView({
     );
   }
 
-  const slugCounts = {};
-  const createHeading = (Tag) =>
-    function Heading({ node, children, ...props }) {
-      const text = getNodeText(children).trim();
-      const baseSlug = slugifyHeading(text);
-      const seen = slugCounts[baseSlug] || 0;
-      slugCounts[baseSlug] = seen + 1;
-      const id = seen === 0 ? baseSlug : `${baseSlug}-${seen + 1}`;
-      return (
-        <Tag id={id} {...props}>
-          {children}
-        </Tag>
-      );
-    };
-
   return (
     <div className="report-wrapper">
       <div className="report-actions" role="toolbar" aria-label="Report actions">
@@ -112,16 +94,8 @@ export default function ReportView({
       <article className="report-document">
         <div className="markdown-body">
           <Markdown
-            components={{
-              h1: createHeading("h1"),
-              h2: createHeading("h2"),
-              h3: createHeading("h3"),
-              table: ({ node, ...props }) => (
-                <div className="table-wrap">
-                  <table {...props} />
-                </div>
-              ),
-            }}
+            rehypePlugins={REHYPE_PLUGINS}
+            components={REPORT_COMPONENTS}
           >
             {report}
           </Markdown>
