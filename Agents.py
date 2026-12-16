@@ -1,38 +1,44 @@
-import os
-
-from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_openai import ChatOpenAI
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
+
+from config import Settings, load_settings, require_llm_api_key
 from Tools import scrape_url, web_search
 
-load_dotenv()
 
-llm = ChatOpenAI(
-    model="openai/gpt-oss-120b",
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1",
-    temperature=0,
-    max_tokens=2048,
-    max_retries=1,
-    timeout=45
-)
+def build_llm(cfg: Settings | None = None, *, streaming: bool = False):
+    active = cfg or load_settings()
+    api_key = require_llm_api_key(active)
 
-# llm = ChatGoogleGenerativeAI(
-#     model="gemini-3.5-flash",
-#     google_api_key=os.getenv("GOOGLE_API_KEY"),
-#     temperature=0,
-#     max_tokens=1024,
-#     timeout=45,
-#     max_retries=1,
-# )
+    if active.llm_provider == "groq":
+        kwargs = {
+            "model": active.llm_model,
+            "api_key": api_key,
+            "base_url": active.llm_base_url,
+            "temperature": active.llm_temperature,
+            "max_tokens": active.llm_max_tokens,
+            "max_retries": active.llm_max_retries,
+            "timeout": active.llm_timeout,
+        }
+        if streaming:
+            kwargs["stream_usage"] = True
+        return ChatOpenAI(**kwargs)
+
+    return ChatGoogleGenerativeAI(
+        model=active.llm_model,
+        google_api_key=api_key,
+        temperature=active.llm_temperature,
+        max_tokens=active.llm_max_tokens,
+        timeout=active.llm_timeout,
+        max_retries=active.llm_max_retries,
+    )
 
 
-def build_search_agent():
+def build_search_agent(cfg: Settings | None = None):
     return create_agent(
-        model=llm,
+        model=build_llm(cfg),
         tools=[web_search],
         system_prompt=(
             "You are a research search agent. Call web_search once with a focused query "
@@ -42,9 +48,9 @@ def build_search_agent():
     )
 
 
-def build_reader_agent():
+def build_reader_agent(cfg: Settings | None = None):
     return create_agent(
-        model=llm,
+        model=build_llm(cfg),
         tools=[scrape_url],
         system_prompt=(
             "You are a research reader agent. Pick the most relevant URL from the "
@@ -83,8 +89,6 @@ Be detailed, factual and professional.""",
     ]
 )
 
-writer_chain = writer_prompt | llm | StrOutputParser()
-
 critic_prompt = ChatPromptTemplate.from_messages(
     [
         (
@@ -117,4 +121,10 @@ One line verdict:
     ]
 )
 
-critic_chain = critic_prompt | llm | StrOutputParser()
+
+def build_writer_chain(cfg: Settings | None = None):
+    return writer_prompt | build_llm(cfg, streaming=True) | StrOutputParser()
+
+
+def build_critic_chain(cfg: Settings | None = None):
+    return critic_prompt | build_llm(cfg) | StrOutputParser()
