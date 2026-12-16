@@ -1,14 +1,21 @@
+import concurrent.futures
 import json
 import logging
+import threading
 
 from fastapi.testclient import TestClient
+from langchain.agents import create_agent
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
 import httpx
-from openai import RateLimitError
+from openai import AuthenticationError, RateLimitError
 
 import pipeline
 import server
+from config import load_settings
 
 
 class FakeAgent:
@@ -429,4 +436,196 @@ def test_usage_callback_and_tool_logs_carry_request_id(monkeypatch, caplog):
     pipeline_records = [r for r in caplog.records if r.name == "pipeline"]
     assert all(r.request_id == req_id for r in pipeline_records)
     assert any("input_tokens=unavailable" in r.getMessage() for r in pipeline_records)
+
+
+def test_concurrent_requests_isolate_request_ids_and_usage_counters(monkeypatch, caplog):
+    _set_keys(monkeypatch)
+    barrier = threading.Barrier(2, timeout=5)
+
+    class FakeResp:
+        def __init__(self, in_tok, out_tok):
+            self.llm_output = {
+                "token_usage": {
+                    "prompt_tokens": in_tok,
+                    "completion_tokens": out_tok,
+                    "total_tokens": in_tok + out_tok,
+                }
+            }
+            self.generations = []
+
+    def search_handler(payload, config):
+        user_msg = payload["messages"][0][1]
+        is_first = "Topic Alpha" in user_msg
+        barrier.wait()
+        cb = config["callbacks"][0]
+        cb.on_chat_model_start({}, [])
+        cb.on_llm_end(FakeResp(10, 5) if is_first else FakeResp(100, 50))
+        return {
+            "messages": [
+                ToolMessage(
+                    content="Title: T\nURL: https://example.com\nSnippet: S",
+                    name="web_search",
+                    tool_call_id="1",
+                ),
+                AIMessage(content="Summary Alpha" if is_first else "Summary Beta"),
+            ]
+        }
+
+    def reader_handler(payload, config):
+        cb = config["callbacks"][0]
+        cb.on_chat_model_start({}, [])
+        cb.on_llm_end(FakeResp(20, 10) if "Topic Alpha" in payload["messages"][0][1] else FakeResp(200, 40))
+        return {
+            "messages": [
+                ToolMessage(
+                    content="Scraped text",
+                    name="scrape_url",
+                    tool_call_id="2",
+                ),
+                AIMessage(content="Reader summary"),
+            ]
+        }
+
+    monkeypatch.setattr(pipeline, "build_search_agent", lambda cfg: FakeAgent(search_handler))
+    monkeypatch.setattr(pipeline, "build_reader_agent", lambda cfg: FakeAgent(reader_handler))
+    monkeypatch.setattr(
+        pipeline, "build_writer_chain", lambda cfg: FakeWriterChain(["Report body"])
+    )
+    monkeypatch.setattr(
+        pipeline, "build_critic_chain", lambda cfg: FakeCriticChain("Score: 8/10")
+    )
+
+    caplog.set_level(logging.INFO)
+    client = TestClient(server.app)
+
+    def run_req(topic):
+        return client.post("/api/research", json={"topic": topic})
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(run_req, "Topic Alpha")
+        f2 = pool.submit(run_req, "Topic Beta")
+        r1 = f1.result(timeout=10)
+        r2 = f2.result(timeout=10)
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    id1 = r1.headers["X-Request-ID"]
+    id2 = r2.headers["X-Request-ID"]
+    assert id1 != id2
+
+    search_logs_1 = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "pipeline"
+        and getattr(r, "request_id", None) == id1
+        and "stage_complete stage=search" in r.getMessage()
+    ]
+    search_logs_2 = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "pipeline"
+        and getattr(r, "request_id", None) == id2
+        and "stage_complete stage=search" in r.getMessage()
+    ]
+    assert len(search_logs_1) == 1 and "total_tokens=15" in search_logs_1[0]
+    assert len(search_logs_2) == 1 and "total_tokens=150" in search_logs_2[0]
+
+
+def test_provider_errors_never_leak_keys_prompts_topics_or_scraped_content(monkeypatch, caplog):
+    _set_keys(monkeypatch)
+    secret_topic = "SECRET_TOPIC_XYZ"
+    secret_blob = "gsk_SECRET_KEY_123 SECRET_PROMPT_ABC SECRET_SCRAPED_HTML"
+
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp = httpx.Response(401, request=req)
+    auth_err = AuthenticationError(
+        f"Invalid key {secret_blob} for {secret_topic}",
+        response=resp,
+        body={"error": {"message": secret_blob}},
+    )
+
+    monkeypatch.setattr(
+        pipeline,
+        "build_search_agent",
+        lambda cfg: FakeAgent(lambda p, c: (_ for _ in ()).throw(auth_err)),
+    )
+
+    caplog.set_level(logging.DEBUG)
+    client = TestClient(server.app)
+    r = client.post("/api/research", json={"topic": secret_topic})
+    assert r.status_code == 200
+    events = _parse_sse(r.text)
+    assert events[-1]["type"] == "error"
+    assert secret_blob not in events[-1]["message"]
+    assert secret_topic not in events[-1]["message"]
+
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "SECRET_KEY_123" not in all_logs
+    assert "SECRET_PROMPT_ABC" not in all_logs
+    assert secret_topic not in all_logs
+    assert "SECRET_SCRAPED_HTML" not in all_logs
+
+
+def test_agent_recursion_limit_fits_two_tool_calls_and_blocks_infinite_loop():
+    @tool
+    def dummy_tool(x: str) -> str:
+        """Dummy tool."""
+        return f"result:{x}"
+
+    class SequenceToolModel(BaseChatModel):
+        calls_to_make: int = 2
+        _count: int = 0
+
+        @property
+        def _llm_type(self) -> str:
+            return "fake-seq"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self._count += 1
+            if self._count <= self.calls_to_make:
+                msg = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": f"call_{self._count}",
+                            "name": "dummy_tool",
+                            "args": {"x": str(self._count)},
+                        }
+                    ],
+                )
+            else:
+                msg = AIMessage(content="Final verified summary")
+            return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    limit = load_settings().agent_recursion_limit
+    assert limit == 10
+
+    two_call_agent = create_agent(
+        model=SequenceToolModel(calls_to_make=2),
+        tools=[dummy_tool],
+        system_prompt="Test",
+    )
+    out = two_call_agent.invoke(
+        {"messages": [("user", "hi")]},
+        config={"recursion_limit": limit},
+    )
+    assert out["messages"][-1].content == "Final verified summary"
+
+    loop_agent = create_agent(
+        model=SequenceToolModel(calls_to_make=100),
+        tools=[dummy_tool],
+        system_prompt="Test",
+    )
+    try:
+        loop_agent.invoke(
+            {"messages": [("user", "hi")]},
+            config={"recursion_limit": limit},
+        )
+        assert False, "Expected GraphRecursionError"
+    except GraphRecursionError:
+        pass
+
 

@@ -1,5 +1,5 @@
 const API_URL = (
-    import.meta.env.VITE_API_URL || ""
+    import.meta.env?.VITE_API_URL || ""
 ).replace(/\/$/, "");
 
 
@@ -92,7 +92,13 @@ export async function streamResearch(topic, { signal, onEvent }) {
 
   try {
     while (true) {
+      if (signal?.aborted) {
+        break;
+      }
       const { value, done } = await reader.read();
+      if (signal?.aborted) {
+        break;
+      }
       if (done) {
         buffer += decoder.decode();
         buffer = buffer.replace(/\r\n/g, "\n");
