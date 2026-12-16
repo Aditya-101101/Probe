@@ -12,7 +12,9 @@ _factory_installed = False
 _WARNING_LOGGERS = (
     "openai",
     "httpx",
+    "httpx2",
     "httpcore",
+    "httpcore2",
     "urllib3",
     "langchain",
     "langchain_core",

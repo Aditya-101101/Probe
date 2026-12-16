@@ -87,7 +87,9 @@ def test_logging_levels_suppress_noisy_debug_loggers_and_preserve_request_id():
     assert logging.getLogger("openai").level == logging.WARNING
     assert logging.getLogger("openai._base_client").level == logging.INFO
     assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpx2").level == logging.WARNING
     assert logging.getLogger("httpcore").level == logging.WARNING
+    assert logging.getLogger("httpcore2").level == logging.WARNING
     assert logging.getLogger("urllib3").level == logging.WARNING
     assert logging.getLogger("langchain").level == logging.WARNING
     assert logging.getLogger("langchain_core").level == logging.WARNING
