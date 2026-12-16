@@ -21,11 +21,18 @@ function isSafeHttpUrl(url) {
   }
 }
 
+const READER_FAILURE_PATTERN =
+  /\b(?:no (?:external )?(?:web\s*page|page) could be retrieved|could not scrape url|scraping failed|unable to retrieve (?:any )?(?:page|source))\b/i;
+
+function isReaderFailureNote(readerText) {
+  return Boolean(readerText && READER_FAILURE_PATTERN.test(readerText));
+}
+
 export function extractSources(searchText, readerText) {
   const sourcesMap = new Map();
   const readerUrls = new Set();
 
-  if (readerText) {
+  if (readerText && !isReaderFailureNote(readerText)) {
     const readerMatches = readerText.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/g) || [];
     for (const raw of readerMatches) {
       const url = cleanUrl(raw);
