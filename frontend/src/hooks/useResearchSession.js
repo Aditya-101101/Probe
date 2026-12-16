@@ -7,6 +7,7 @@ import {
   createInitialStages,
   makeActivityEntry,
   markRunningStagesFailed,
+  resetRunningStagesToPending,
 } from "../research/session.js";
 
 export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
@@ -74,6 +75,7 @@ export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
         onBackendStatus?.("connected");
       } catch (err) {
         if (err.name === "AbortError") {
+          const stages = resetRunningStagesToPending(snapshot);
           snapshot.activityLog = [
             ...snapshot.activityLog,
             makeActivityEntry(
@@ -83,6 +85,7 @@ export function useResearchSession({ onStart, onComplete, onBackendStatus }) {
           ];
           setLiveSession((prev) => ({
             ...prev,
+            stages,
             stoppedByUser: true,
             activityLog: snapshot.activityLog,
           }));

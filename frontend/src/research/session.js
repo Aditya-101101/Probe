@@ -78,13 +78,21 @@ export function toDisplayedSession(liveSession, viewingArchive) {
   };
 }
 
-export function markRunningStagesFailed(snapshot) {
+function updateRunningStages(snapshot, nextStatus) {
   for (const key of Object.keys(snapshot.stages)) {
     if (snapshot.stages[key].status === "running") {
-      snapshot.stages[key] = { ...snapshot.stages[key], status: "failed" };
+      snapshot.stages[key] = { ...snapshot.stages[key], status: nextStatus };
     }
   }
   return { ...snapshot.stages };
+}
+
+export function markRunningStagesFailed(snapshot) {
+  return updateRunningStages(snapshot, "failed");
+}
+
+export function resetRunningStagesToPending(snapshot) {
+  return updateRunningStages(snapshot, "pending");
 }
 
 export function applyResearchEvent(snapshot, event) {
