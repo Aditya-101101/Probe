@@ -65,6 +65,7 @@ def test_gemini_provider_defaults_and_frontend_url_strip(monkeypatch):
 
 
 def test_missing_api_keys_raise_clear_variable_names(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
@@ -80,6 +81,30 @@ def test_missing_api_keys_raise_clear_variable_names(monkeypatch):
     cfg_gemini = load_settings()
     with pytest.raises(ConfigurationError, match="GOOGLE_API_KEY"):
         require_llm_api_key(cfg_gemini)
+
+
+def test_incompatible_model_for_provider_raises_configuration_error(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    monkeypatch.setenv("GOOGLE_API_KEY", "goog-test")
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    for bad_model in ("nvidia/nemotron-3-ultra-550b-a55b:free", "gemini-3.5-flash"):
+        monkeypatch.setenv("LLM_MODEL", bad_model)
+        cfg = load_settings()
+        with pytest.raises(ConfigurationError, match="Incompatible LLM_MODEL"):
+            require_llm_api_key(cfg)
+
+    # Custom OpenAI-compatible base URL allows non-Groq model slugs
+    monkeypatch.setenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")
+    monkeypatch.setenv("LLM_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
+    assert require_llm_api_key(load_settings()) == "gsk-test"
+
+    # Gemini provider rejects non-Gemini model identifiers
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-120b")
+    with pytest.raises(ConfigurationError, match="Incompatible LLM_MODEL"):
+        require_llm_api_key(load_settings())
 
 
 def test_logging_levels_suppress_noisy_debug_loggers_and_preserve_request_id():

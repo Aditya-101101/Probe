@@ -102,18 +102,42 @@ def load_settings() -> Settings:
     )
 
 
+def validate_llm_model(cfg: Settings) -> None:
+    model_lower = cfg.llm_model.lower()
+    if cfg.llm_provider == "groq":
+        if "api.groq.com" in cfg.llm_base_url.lower() and (
+            model_lower.endswith(":free")
+            or model_lower.startswith(
+                ("gemini-", "models/gemini-", "nvidia/", "anthropic/", "openrouter/")
+            )
+        ):
+            raise ConfigurationError(
+                f"Incompatible LLM_MODEL {cfg.llm_model!r} for LLM_PROVIDER='groq'"
+            )
+        return
+    if cfg.llm_provider == "gemini":
+        if not model_lower.startswith(("gemini-", "models/gemini-")):
+            raise ConfigurationError(
+                f"Incompatible LLM_MODEL {cfg.llm_model!r} for LLM_PROVIDER='gemini'"
+            )
+        return
+    raise ConfigurationError(f"Unsupported LLM_PROVIDER: {cfg.llm_provider}")
+
+
 def require_llm_api_key(cfg: Settings) -> str:
     if cfg.llm_provider == "groq":
         if not cfg.groq_api_key:
             raise ConfigurationError(
                 "Missing required environment variable: GROQ_API_KEY"
             )
+        validate_llm_model(cfg)
         return cfg.groq_api_key
     if cfg.llm_provider == "gemini":
         if not cfg.google_api_key:
             raise ConfigurationError(
                 "Missing required environment variable: GOOGLE_API_KEY"
             )
+        validate_llm_model(cfg)
         return cfg.google_api_key
     raise ConfigurationError(f"Unsupported LLM_PROVIDER: {cfg.llm_provider}")
 
