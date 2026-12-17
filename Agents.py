@@ -12,7 +12,7 @@ def build_llm(cfg: Settings | None = None, *, streaming: bool = False):
     active = cfg or load_settings()
     api_key = require_llm_api_key(active)
 
-    if active.llm_provider == "groq":
+    if active.llm_provider in ("groq", "openrouter"):
         kwargs = {
             "model": active.llm_model,
             "api_key": api_key,

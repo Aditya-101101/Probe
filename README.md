@@ -9,7 +9,7 @@ Probe (Research Studio) is a four-stage multi-agent web research application bac
 - **Source inspection:** Extracts discovered URLs, search snippets, and scraped-page summaries (without marking failed scrapes as scraped).
 - **Structured critic review:** Parses numeric scores (`X/10`), strengths, areas to improve, and final verdict, with raw response toggle.
 - **Browser-local workspace:** Saves completed sessions (`research_studio_history_v1`) and theme preference (`research_studio_theme_v1`) in `localStorage` with search, delete, clear, copy, Markdown download, and Web Share support.
-- **Configurable LLM provider:** Supports Groq (`openai/gpt-oss-120b` default) and Google Gemini (`gemini-3.5-flash` default) via environment variables.
+- **Configurable LLM provider:** Supports Groq (`openai/gpt-oss-120b` default), OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free` default), and Google Gemini (`gemini-3.5-flash` default) via environment variables.
 
 ## Architecture
 
@@ -43,7 +43,7 @@ flowchart LR
 .
 ├── server.py                  # FastAPI app (/api/health, /api/research SSE, X-Request-ID)
 ├── pipeline.py                # Four-stage generator, ToolMessage checks, usage callback, error mapping
-├── Agents.py                  # LLM factory (Groq / Gemini), ReAct agents, Writer & Critic LCEL chains
+├── Agents.py                  # LLM factory (Groq / OpenRouter / Gemini), ReAct agents, Writer & Critic LCEL chains
 ├── Tools.py                   # web_search (Tavily) and scrape_url (SSRF checks, streaming cap, retries)
 ├── config.py                  # dotenv loading and typed Settings with defaults
 ├── logging_config.py          # Stdout logging formatter, request_id contextvar, noisy-logger caps
@@ -88,7 +88,7 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Fill in GROQ_API_KEY (or GOOGLE_API_KEY when LLM_PROVIDER=gemini) and TAVILY_API_KEY
+# Fill in GROQ_API_KEY (or OPENROUTER_API_KEY / GOOGLE_API_KEY when using those providers) and TAVILY_API_KEY
 uvicorn server:app --reload --port 8000
 ```
 
@@ -116,13 +116,14 @@ In development, Vite proxies `/api` requests to `http://127.0.0.1:8000` (leave `
 | Variable | Default | Description |
 | --- | --- | --- |
 | `GROQ_API_KEY` | `""` | Required when `LLM_PROVIDER=groq`. |
+| `OPENROUTER_API_KEY` | `""` | Required when `LLM_PROVIDER=openrouter`. |
 | `GOOGLE_API_KEY` | `""` | Required when `LLM_PROVIDER=gemini`. |
 | `TAVILY_API_KEY` | `""` | Required for `web_search`. |
-| `LLM_PROVIDER` | `groq` | `groq` or `gemini`. |
-| `LLM_MODEL` | `openai/gpt-oss-120b` (`groq`) / `gemini-3.5-flash` (`gemini`) | Model identifier for the selected provider. |
-| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible base URL (used for `groq`). |
+| `LLM_PROVIDER` | `groq` | `groq`, `openrouter`, or `gemini`. |
+| `LLM_MODEL` | `openai/gpt-oss-120b` (`groq`) / `nvidia/nemotron-3-ultra-550b-a55b:free` (`openrouter`) / `gemini-3.5-flash` (`gemini`) | Model identifier for the selected provider. |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` (`groq`) / `https://openrouter.ai/api/v1` (`openrouter`) | OpenAI-compatible base URL (used for `groq` and `openrouter`). |
 | `LLM_TEMPERATURE` | `0` | Sampling temperature. |
-| `LLM_MAX_TOKENS` | `2048` (`groq`) / `1024` (`gemini`) | Maximum output tokens per LLM call. |
+| `LLM_MAX_TOKENS` | `2048` (`groq`, `openrouter`) / `1024` (`gemini`) | Maximum output tokens per LLM call. |
 | `LLM_TIMEOUT` | `45` | LLM request timeout in seconds. |
 | `LLM_MAX_RETRIES` | `1` | SDK retry count for LLM requests. |
 | `SEARCH_MAX_RESULTS` | `5` | Maximum Tavily results per search call. |
@@ -188,7 +189,7 @@ cd frontend && npm run build
 - **Root directory:** *(repository root)*
 - **Build command:** `pip install -r requirements.txt`
 - **Start command:** `uvicorn server:app --host 0.0.0.0 --port $PORT`
-- **Environment variables configured:** `FRONTEND_URL`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `LLM_MODEL`, `OPENROUTER_API_KEY`, `PYTHON_VERSION`, `TAVILY_API_KEY` (leave `LLM_MODEL` unset/blank to use the provider default `openai/gpt-oss-120b` for `groq`, or set it explicitly).
+- **Environment variables configured:** `FRONTEND_URL`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `LLM_MODEL`, `OPENROUTER_API_KEY`, `PYTHON_VERSION`, `TAVILY_API_KEY` (leave `LLM_MODEL` unset/blank to use the selected provider's default—`openai/gpt-oss-120b` for `groq` or `nvidia/nemotron-3-ultra-550b-a55b:free` for `openrouter`—or set a compatible model explicitly).
 
 ### Frontend (Static Site)
 

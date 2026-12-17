@@ -64,8 +64,32 @@ def test_gemini_provider_defaults_and_frontend_url_strip(monkeypatch):
     assert llm.max_output_tokens == 1024
 
 
+def test_openrouter_provider_defaults_and_llm_builder(monkeypatch, caplog):
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_MAX_TOKENS", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-secret")
+
+    caplog.set_level(logging.DEBUG)
+    cfg = load_settings()
+    assert cfg.llm_provider == "openrouter"
+    assert cfg.llm_model == "nvidia/nemotron-3-ultra-550b-a55b:free"
+    assert cfg.llm_base_url == "https://openrouter.ai/api/v1"
+    assert cfg.llm_max_tokens == 2048
+    assert require_llm_api_key(cfg) == "sk-or-test-secret"
+
+    llm = build_llm(cfg, streaming=True)
+    assert llm.model_name == "nvidia/nemotron-3-ultra-550b-a55b:free"
+    assert llm.openai_api_base == "https://openrouter.ai/api/v1"
+    assert llm.max_tokens == 2048
+    assert llm.stream_usage is True
+    assert "sk-or-test-secret" not in "\n".join(r.getMessage() for r in caplog.records)
+
+
 def test_missing_api_keys_raise_clear_variable_names(monkeypatch):
     monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
@@ -76,6 +100,12 @@ def test_missing_api_keys_raise_clear_variable_names(monkeypatch):
     with pytest.raises(ConfigurationError, match="TAVILY_API_KEY"):
         require_tavily_api_key(cfg)
 
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    cfg_openrouter = load_settings()
+    with pytest.raises(ConfigurationError, match="OPENROUTER_API_KEY"):
+        require_llm_api_key(cfg_openrouter)
+
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     cfg_gemini = load_settings()
@@ -85,6 +115,7 @@ def test_missing_api_keys_raise_clear_variable_names(monkeypatch):
 
 def test_incompatible_model_for_provider_raises_configuration_error(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("GOOGLE_API_KEY", "goog-test")
 
     monkeypatch.setenv("LLM_PROVIDER", "groq")
@@ -100,11 +131,29 @@ def test_incompatible_model_for_provider_raises_configuration_error(monkeypatch)
     monkeypatch.setenv("LLM_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
     assert require_llm_api_key(load_settings()) == "gsk-test"
 
+    # OpenRouter rejects incompatible base URLs and non-OpenRouter model slugs
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("LLM_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
+    with pytest.raises(ConfigurationError, match="Incompatible LLM_BASE_URL"):
+        require_llm_api_key(load_settings())
+
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    for bad_or_model in ("gemini-3.5-flash", "models/gemini-2.5-flash", "llama-3.3-70b-versatile"):
+        monkeypatch.setenv("LLM_MODEL", bad_or_model)
+        with pytest.raises(ConfigurationError, match="Incompatible LLM_MODEL"):
+            require_llm_api_key(load_settings())
+
+    for good_or_model in ("nvidia/nemotron-3-ultra-550b-a55b:free", "openai/gpt-oss-120b"):
+        monkeypatch.setenv("LLM_MODEL", good_or_model)
+        assert require_llm_api_key(load_settings()) == "sk-or-test"
+
     # Gemini provider rejects non-Gemini model identifiers
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
-    monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-120b")
-    with pytest.raises(ConfigurationError, match="Incompatible LLM_MODEL"):
-        require_llm_api_key(load_settings())
+    for bad_gem_model in ("openai/gpt-oss-120b", "nvidia/nemotron-3-ultra-550b-a55b:free"):
+        monkeypatch.setenv("LLM_MODEL", bad_gem_model)
+        with pytest.raises(ConfigurationError, match="Incompatible LLM_MODEL"):
+            require_llm_api_key(load_settings())
 
 
 def test_logging_levels_suppress_noisy_debug_loggers_and_preserve_request_id():
