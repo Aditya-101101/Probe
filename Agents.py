@@ -8,6 +8,12 @@ from config import Settings, load_settings, require_llm_api_key
 from Tools import scrape_url, web_search
 
 
+OPENROUTER_FREE_MODELS = [
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+]
+
+
 def build_llm(cfg: Settings | None = None, *, streaming: bool = False):
     active = cfg or load_settings()
     api_key = require_llm_api_key(active)
@@ -22,6 +28,12 @@ def build_llm(cfg: Settings | None = None, *, streaming: bool = False):
             "max_retries": active.llm_max_retries,
             "timeout": active.llm_timeout,
         }
+
+        if active.llm_provider == "openrouter":
+            chain = list(dict.fromkeys([*OPENROUTER_FREE_MODELS, active.llm_model]))
+            kwargs["model"] = chain[0]
+            kwargs["extra_body"] = {"models": chain[1:]}
+
         if streaming:
             kwargs["stream_usage"] = True
         return ChatOpenAI(**kwargs)
